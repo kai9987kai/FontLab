@@ -81,6 +81,15 @@
   <ItemGroup>
     <Compile Include="Specimen.vb" />
     <Compile Include="GlyphCheck.vb" />
+    <Compile Include="FontMatcher.vb" />
+    <Compile Include="GlyphAtlas.vb" />
+    <Compile Include="GlyphViews.vb" />
+    <Compile Include="AtlasDialog.vb" />
+    <Compile Include="ToolDialog.vb" />
+    <Compile Include="MatchDialog.vb" />
+    <Compile Include="TypesetDialog.vb" />
+    <Compile Include="ContrastDialog.vb" />
+    <Compile Include="WebProof.vb" />
     <Compile Include="StudioControls.vb" />
     <Compile Include="TypefaceList.vb" />
     <Compile Include="ProofCanvas.vb" />

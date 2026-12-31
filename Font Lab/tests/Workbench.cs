@@ -8,17 +8,17 @@ using Font_Lab;
 
 static class Workbench
 {
-    static void Require(bool condition, string message)
+    internal static void Require(bool condition, string message)
     {
         if (!condition) throw new Exception(message);
     }
 
-    static T Find<T>(Control host, string key) where T : Control
+    internal static T Find<T>(Control host, string key) where T : Control
     {
         return (T)host.Controls.Find(key, true).Single();
     }
 
-    static void CheckBounds(Control root)
+    internal static void CheckBounds(Control root)
     {
         foreach (Control child in root.Controls)
         {
@@ -47,14 +47,11 @@ static class Workbench
             CheckBounds(form);
             if (previewPath != null)
             {
-                using (var image = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
-                {
-                    using (var context = Graphics.FromImage(image)) context.Clear(form.BackColor);
-                    foreach (Control child in form.Controls)
-                        if (child.Visible) child.DrawToBitmap(image, child.Bounds);
-                    image.Save(previewPath, System.Drawing.Imaging.ImageFormat.Png);
-                }
+                // Never include the local user's favourites in the documentation.
+                library.Favorites.Clear();
+                AdvancedWorkbench.Capture(form, previewPath);
             }
+            AdvancedWorkbench.CheckTools(form, library.Items.Cast<string>().ToArray(), previewPath);
             search.Text = "font-lab-nonexistent-family-xyz";
             Require(library.Items.Count == 0 && face.Text == initial.Family, "Empty search mutated the font");
             search.Text = "aRiAl";
@@ -95,6 +92,7 @@ static class Workbench
             Require(form.Text.StartsWith("*"), "Undoable reset");
             click("redo");
             Require(form.Text == "Font Lab", "Clear dirty marker");
+            AdvancedWorkbench.CheckDocument(form);
             form.Close();
             Require(form.IsDisposed, "Clean close");
             Console.WriteLine("PASS: startup, search, editing, history, modes, styles, swap, fit, minimum layout, close");
@@ -168,6 +166,7 @@ static class Workbench
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             CheckEditor(args.Length == 2 && args[0] == "--preview" ? args[1] : null);
             CheckProof(path);
+            AdvancedWorkbench.CheckExports(path);
             return 0;
         }
         catch (Exception error)

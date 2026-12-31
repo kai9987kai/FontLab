@@ -9,7 +9,7 @@ Imports System.Runtime.InteropServices
 ' Review the values of the assembly attributes
 
 <Assembly: AssemblyTitle("Font Lab")>
-<Assembly: AssemblyDescription("")>
+<Assembly: AssemblyDescription("Offline font comparison, glyph inspection and typography proofing for Windows")>
 <Assembly: AssemblyCompany("")>
 <Assembly: AssemblyProduct("Font Lab")>
 <Assembly: AssemblyCopyright("Copyright ©  2019")>
@@ -31,5 +31,5 @@ Imports System.Runtime.InteropServices
 ' by using the '*' as shown below:
 ' <Assembly: AssemblyVersion("1.0.*")>
 
-<Assembly: AssemblyVersion("1.0.0.0")>
-<Assembly: AssemblyFileVersion("1.0.0.0")>
+<Assembly: AssemblyVersion("1.1.0.0")>
+<Assembly: AssemblyFileVersion("1.1.0.0")>

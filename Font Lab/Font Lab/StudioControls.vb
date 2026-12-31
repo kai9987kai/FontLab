@@ -60,6 +60,24 @@ Friend Module StudioTheme
                     g.DrawLine(p, 10, 2, 10, 12)
                     g.DrawLines(p, {New Point(6, 8), New Point(10, 12), New Point(14, 8)})
                     g.DrawLines(p, {New Point(3, 13), New Point(3, 17), New Point(17, 17), New Point(17, 13)})
+                Case "match"
+                    g.DrawEllipse(p, 2, 2, 13, 13)
+                    g.DrawLine(p, 13, 13, 18, 18)
+                    g.DrawLines(p, {New Point(5, 8), New Point(8, 11), New Point(12, 6)})
+                Case "map"
+                    For Each dx In {3, 11}
+                        For Each dy In {3, 11}
+                            g.DrawRectangle(p, dx, dy, 6, 6)
+                        Next
+                    Next
+                Case "settings"
+                    For i = 0 To 2
+                        Dim yLine = 4 + i * 6
+                        Dim knob = If(i = 1, 13, 7)
+                        g.DrawLine(p, 2, yLine, knob - 2, yLine)
+                        g.DrawLine(p, knob + 2, yLine, 18, yLine)
+                        g.DrawEllipse(p, knob - 2, yLine - 2, 4, 4)
+                    Next
                 Case "down"
                     g.DrawLines(p, {New Point(6, 8), New Point(10, 12), New Point(14, 8)})
                 Case "swap"
@@ -196,11 +214,14 @@ Friend Class LabButton
             tint = Accent
             fill = If(hot, Color.FromArgb(206, 230, 218), Mint)
         End If
-        If Kind = "primary" Then
+        If Kind = "primary" AndAlso Enabled Then
             tint = Color.White
             fill = If(hot, Color.FromArgb(13, 76, 55), Accent)
         End If
-        If Not Enabled Then tint = Color.FromArgb(179, 187, 183)
+        If Not Enabled Then
+            tint = Color.FromArgb(141, 152, 145)
+            If Kind = "primary" Then fill = Workspace
+        End If
         g.Clear(Parent.BackColor)
         Dim pad = CInt(8 * s), iconSize = CInt(20 * s)
         RoundBox(g, ClientRectangle, CInt(7 * s), fill, line)

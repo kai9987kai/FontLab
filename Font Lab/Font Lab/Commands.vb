@@ -22,6 +22,31 @@ Partial Public Class Form1
         Return nextDoc
     End Function
 
+    Private Sub BrowseGlyphs()
+        Dim start = sampleText.SelectionStart
+        Dim finish = start + sampleText.SelectionLength
+        ' Keep a selection at a UTF-16 boundary even around pasted supplementary characters.
+        If start > 0 AndAlso start < doc.Sample.Length AndAlso Char.IsLowSurrogate(doc.Sample(start)) Then start -= 1
+        If finish > 0 AndAlso finish < doc.Sample.Length AndAlso Char.IsLowSurrogate(doc.Sample(finish)) Then finish += 1
+        Dim room = Specimen.MaxSampleLength - doc.Sample.Length + finish - start
+        Using dialog As New AtlasDialog(Me, doc, room)
+            If dialog.ShowDialog(Me) <> DialogResult.OK Then Return
+            Dim value = dialog.Character
+            If value.Length = 0 OrElse value.Length > room Then Return
+            Apply(NewSample(doc.Sample.Substring(0, start) & value & doc.Sample.Substring(finish)))
+            sampleText.Focus()
+            sampleText.Select(start + value.Length, 0)
+            sampleText.ScrollToCaret()
+        End Using
+    End Sub
+
+    Private Sub PngOption(multiplier As Integer, transparent As Boolean)
+        Dim dimensions = preview.OutputSize(multiplier)
+        Dim label = If(transparent, "Transparent PNG", "PNG")
+        Dim item = popup.Items.Add(String.Format("{0}  ·  {1}×     {2} × {3} px", label, multiplier, dimensions.Width, dimensions.Height))
+        AddHandler item.Click, Sub() ExportProof(multiplier, transparent)
+    End Sub
+
     Private Sub PaletteOption(label As String, foreground As String, background As String)
         Dim nextDoc = doc.Copy()
         Specimen.TryColor(foreground, nextDoc.Ink)
@@ -45,11 +70,26 @@ Partial Public Class Form1
                 MenuAction("&Font…", "font", "Ctrl+D")
                 MenuAction("&Colour…", "colour", "Ctrl+K")
                 MenuAction("Paper colour…", "paper")
+                MenuAction("Typesetting…", "typeset", "Ctrl+Shift+T")
+                MenuAction("Contrast…", "contrast", "Ctrl+Shift+K")
+                MenuAction("Match fonts…", "match", "Ctrl+M")
+                MenuAction("Glyph map…", "atlas", "Ctrl+Shift+G")
                 popup.Items.Add(New ToolStripSeparator())
                 MenuAction("Copy CSS", "css", "Ctrl+Shift+C")
                 MenuAction("&Export PNG…", "export", "Ctrl+E")
+                MenuAction("Export HTML…", "html", "Ctrl+Shift+H")
                 popup.Items.Add(New ToolStripSeparator())
                 MenuAction("C&lose", "close", "Alt+F4")
+            Case "formats"
+                For multiplier = 1 To 3
+                    PngOption(multiplier, False)
+                Next
+                popup.Items.Add(New ToolStripSeparator())
+                For multiplier = 1 To 3
+                    PngOption(multiplier, True)
+                Next
+                popup.Items.Add(New ToolStripSeparator())
+                MenuAction("Export HTML…", "html", "Ctrl+Shift+H")
             Case "samples"
                 SampleOption("Pangram", New Specimen().Sample)
                 SampleOption("Headline", "A quiet revolution")
@@ -70,7 +110,9 @@ Partial Public Class Form1
                 PaletteOption("Orchid", "F2DFFF", "412552")
                 PaletteOption("Monochrome", "000000", "FFFFFF")
         End Select
-        popup.Show(buttons(key), New Point(0, buttons(key).Height + Px(4)))
+        Dim anchor = buttons(key)
+        Dim offset = If(key = "formats", anchor.Width - popup.GetPreferredSize(Size.Empty).Width, 0)
+        popup.Show(anchor, New Point(offset, anchor.Height + Px(4)))
     End Sub
 
     Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
@@ -93,6 +135,18 @@ Partial Public Class Form1
                 search.SelectAll()
             Case Keys.Control Or Keys.T
                 EditSample()
+            Case Keys.Control Or Keys.M
+                RunCommand("match")
+            Case Keys.Control Or Keys.Shift Or Keys.G
+                RunCommand("atlas")
+            Case Keys.Control Or Keys.Shift Or Keys.T
+                RunCommand("typeset")
+            Case Keys.Control Or Keys.Shift Or Keys.K
+                RunCommand("contrast")
+            Case Keys.Control Or Keys.Shift Or Keys.E
+                RunCommand("formats")
+            Case Keys.Control Or Keys.Shift Or Keys.H
+                RunCommand("html")
             Case Keys.Control Or Keys.D1
                 RunCommand("single")
             Case Keys.Control Or Keys.D2
@@ -213,12 +267,25 @@ Partial Public Class Form1
         End Try
     End Function
 
-    Private Sub ExportProof()
+    Private Sub ExportHtml()
+        Using picker As New SaveFileDialog With {.Filter = "HTML proof (*.html)|*.html", .DefaultExt = "html",
+                                                  .Title = "Export HTML", .FileName = "Font Lab proof"}
+            If picker.ShowDialog(Me) <> DialogResult.OK Then Return
+            Try
+                WebProof.Save(picker.FileName, WebProof.Render(doc))
+                Flash("HTML exported")
+            Catch ex As Exception
+                ShowError("export the HTML proof", ex)
+            End Try
+        End Using
+    End Sub
+
+    Private Sub ExportProof(Optional multiplier As Integer = 1, Optional transparent As Boolean = False)
         Using picker As New SaveFileDialog With {.Filter = "PNG image (*.png)|*.png", .DefaultExt = "png",
                                                   .Title = "Export full proof", .FileName = "Font Lab proof"}
             If picker.ShowDialog(Me) <> DialogResult.OK Then Return
             Try
-                preview.ExportPng(picker.FileName)
+                preview.ExportPng(picker.FileName, multiplier, transparent)
                 Flash("PNG exported")
             Catch ex As Exception
                 ShowError("export the proof", ex)

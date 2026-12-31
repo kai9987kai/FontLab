@@ -24,7 +24,14 @@ Public Class Form1
             dpiScale = g.DpiX / 96.0F
         End Using
         Dim area = Screen.FromControl(Me).WorkingArea
-        MinimumSize = SizeFromClientSize(New Size(Px(900), Px(570)))
+        Dim preferredMinimum = SizeFromClientSize(New Size(Px(900), Px(570)))
+        MinimumSize = New Size(Math.Min(area.Width, preferredMinimum.Width), Math.Min(area.Height, preferredMinimum.Height))
+        Dim compact As New Size(Px(900), Px(448))
+        Dim frame = SizeFromClientSize(compact)
+        If frame.Width > area.Width OrElse frame.Height > area.Height Then
+            AutoScroll = True
+            AutoScrollMinSize = compact
+        End If
         Size = SizeFromClientSize(New Size(Px(1180), Px(780)))
         Size = New Size(Math.Min(area.Width, Width), Math.Min(area.Height, Height))
         Location = New Point(area.X + (area.Width - Width) \ 2, area.Y + (area.Height - Height) \ 2)
@@ -123,7 +130,7 @@ Public Class Form1
     End Sub
 
     Private Sub SyncFace()
-        Dim index = faces.Items.IndexOf(doc.Family)
+        Dim index = faces.FindStringExact(doc.Family)
         If index = faces.SelectedIndex Then Return
         faces.SelectedIndex = index
         If index >= 0 Then faces.TopIndex = Math.Max(index - 2, 0)
@@ -185,7 +192,7 @@ Public Class Form1
                                                        Path.GetFileName(fileName) & " — Font Lab")
             buttons("undo").Enabled = undo.Count > 0
             buttons("redo").Enabled = redo.Count > 0
-            Dim available = installed.Contains(doc.Family)
+            Dim available = Enumerable.Contains(installed, doc.Family, StringComparer.OrdinalIgnoreCase)
             buttons("font").Text = doc.Family & If(available, "", " (missing)")
             For Each key In {"single", "compare", "scale"}
                 buttons(key).Chosen = key = doc.Mode
@@ -197,6 +204,7 @@ Public Class Form1
                 buttons(styleKeys(i)).Chosen = (CInt(doc.Style) And (1 << i)) <> 0
             Next
             buttons("guides").Chosen = guidesOn
+            buttons("typeset").Chosen = doc.HasCustomLayout()
             buttons("fit").Visible = doc.Mode <> "scale"
             buttons("fit").Enabled = doc.Sample.Trim().Length > 0
             buttons("minus").Enabled = doc.Size > 1
@@ -206,9 +214,7 @@ Public Class Form1
             buttons("colour").Invalidate()
             buttons("paper").Invalidate()
             ResetFields()
-            Dim ratio = doc.Contrast()
-            stats.ForeColor = If(ratio >= 4.5, Accent, Color.FromArgb(161, 68, 19))
-            stats.Text = "Contrast  " & ratio.ToString("0.00") & ":1"
+            UpdateContrast()
             If sampleText.Text <> doc.Sample Then
                 Dim caret = sampleText.SelectionStart
                 sampleText.Text = doc.Sample
@@ -220,7 +226,7 @@ Public Class Form1
             against.Visible = compare
             referenceBox.Visible = compare
             buttons("swapFaces").Visible = compare
-            referenceBox.SelectedIndex = referenceBox.Items.IndexOf(doc.Reference)
+            referenceBox.SelectedIndex = referenceBox.FindStringExact(doc.Reference)
             against.Text = If(referenceBox.SelectedIndex < 0, "Missing font", "Compare with")
             tips.SetToolTip(against, doc.Reference)
             If Not available OrElse (compare AndAlso referenceBox.SelectedIndex < 0) Then
@@ -308,8 +314,36 @@ Public Class Form1
         If fontSize.Focused OrElse inkCode.Focused OrElse paperCode.Focused Then preview.Focus()
         Dim nextDoc = doc.Copy()
         Select Case key
-            Case "file", "samples", "palettes"
+            Case "file", "samples", "palettes", "formats"
                 ShowMenu(key)
+            Case "match"
+                Dim skipped As Integer
+                Dim codes = GlyphCheck.SampleCodes(doc.Sample, skipped)
+                If codes Is Nothing OrElse codes.Count = 0 Then
+                    Flash("Enter text to match fonts")
+                    sampleText.Focus()
+                    Return
+                End If
+                Using picker As New MatchDialog(Me, doc, installed, faces.Favorites)
+                    If picker.ShowDialog(Me) = DialogResult.OK Then
+                        If faces.FindStringExact(picker.Result.Family) < 0 Then
+                            onlyStars = False
+                            search.Clear()
+                            FilterFonts()
+                        End If
+                        Apply(picker.Result)
+                    End If
+                End Using
+            Case "atlas"
+                BrowseGlyphs()
+            Case "typeset"
+                Using dialog As New TypesetDialog(Me, doc, guidesOn)
+                    If dialog.ShowDialog(Me) = DialogResult.OK Then Apply(dialog.Result)
+                End Using
+            Case "contrast"
+                Using dialog As New ContrastDialog(Me, doc)
+                    If dialog.ShowDialog(Me) = DialogResult.OK Then Apply(dialog.Result)
+                End Using
             Case "clear"
                 search.Clear()
                 search.Focus()
@@ -368,6 +402,8 @@ Public Class Form1
                 End Try
             Case "export"
                 ExportProof()
+            Case "html"
+                ExportHtml()
             Case "open"
                 OpenDocument()
             Case "save", "saveAs"

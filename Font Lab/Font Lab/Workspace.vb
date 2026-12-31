@@ -9,7 +9,8 @@ Partial Public Class Form1
     Private ReadOnly preview As New ProofCanvas()
     Private ReadOnly referenceBox As New ComboBox()
     Private mark, titleLabel, libraryTitle, countLabel, hint, unitLabel, against, inkLabel, paperLabel As Label
-    Private stats, sampleLabel, counter, notice As Label
+    Private stats As LabButton
+    Private sampleLabel, counter, notice As Label
     Private dpiScale As Single = 1
     Private ready As Boolean
 
@@ -70,8 +71,11 @@ Partial Public Class Form1
         ActionButton(header, "file", "File", "File menu", , , True)
         ActionButton(header, "undo", "", "Undo (Ctrl+Z)", "undo")
         ActionButton(header, "redo", "", "Redo (Ctrl+Y)", "redo")
+        ActionButton(header, "match", "Match fonts", "Match installed fonts to the sample (Ctrl+M)", "match")
+        ActionButton(header, "atlas", "Glyph map", "Browse glyphs and compare outlines (Ctrl+Shift+G)", "map")
         ActionButton(header, "css", "Copy CSS", "Copy CSS for the primary font (Ctrl+Shift+C)", "code", "outline")
         ActionButton(header, "export", "Export PNG", "Export the entire proof (Ctrl+E)", "download", "primary")
+        ActionButton(header, "formats", "", "More export options (Ctrl+Shift+E)", "down", "primary")
         notice = Caption(header, "", 9.5F, True)
         notice.ForeColor = Accent
         notice.TextAlign = ContentAlignment.MiddleRight
@@ -100,6 +104,7 @@ Partial Public Class Form1
         card.Radius = 12
         card.Controls.AddRange({toolLine, paperLine, styleLine, alignLine, stepper, preview, referenceBox, inkWell, paperWell})
         ActionButton(card, "font", "", "Font, style and colour (Ctrl+D)", , "family", True).Font = UiFont(11, True)
+        ActionButton(card, "typeset", "Typesetting", "Line height, column width and type scale (Ctrl+Shift+T)", "settings")
         ActionButton(stepper, "minus", "", "Decrease point size (Ctrl+minus)", "minus")
         ActionButton(stepper, "plus", "", "Increase point size (Ctrl+plus)", "plus")
         AddField(fontSize, stepper, "size", "Point size from 1 to 512")
@@ -134,9 +139,8 @@ Partial Public Class Form1
         Next
         ActionButton(card, "swap", "", "Swap ink and paper", "swap")
         ActionButton(card, "palettes", "Palettes", "Apply a colour pair", "palette", , True)
-        stats = Caption(card, "", 9.5F, True)
-        stats.TextAlign = ContentAlignment.MiddleRight
-        tips.SetToolTip(stats, "Contrast ratio for the selected ink and paper. Higher values give stronger contrast.")
+        stats = ActionButton(card, "contrast", "", "Check the contrast ratio and adjust colours (Ctrl+Shift+K)", , , True)
+        stats.Font = UiFont(9.5F, True)
 
         sampleLabel = Caption(editor, "Sample text", 10.5F, True)
         counter = Caption(editor, "", 9.5F)
@@ -156,19 +160,28 @@ Partial Public Class Form1
     End Function
 
     Private Sub Place(item As Control, x As Integer, y As Integer, w As Integer, h As Integer)
-        item.SetBounds(Px(x), Px(y), Px(x + w) - Px(x), Px(y + h) - Px(y))
+        Dim scroll = If(AutoScroll AndAlso item.Parent Is Me, AutoScrollPosition, Point.Empty)
+        item.SetBounds(Px(x) + scroll.X, Px(y) + scroll.Y, Px(x + w) - Px(x), Px(y + h) - Px(y))
+    End Sub
+
+    Private Sub UpdateContrast()
+        Dim ratio = doc.Contrast()
+        Dim display = ratio.ToString("0.00") & ":1"
+        stats.ForeColor = If(ratio >= 4.5, Accent, Color.FromArgb(161, 68, 19))
+        stats.Text = If(stats.Width < Px(148), "", "Contrast  ") & display
+        stats.AccessibleName = "Contrast " & display & ". Adjust colours (Ctrl+Shift+K)"
     End Sub
 
     Private Sub ArrangeWorkspace() Handles MyBase.SizeChanged
         If Not ready OrElse WindowState = FormWindowState.Minimized Then Return
-        Dim w = CInt(ClientSize.Width / dpiScale), h = CInt(ClientSize.Height / dpiScale)
+        Dim w = Math.Max(900, CInt(ClientSize.Width / dpiScale)), h = Math.Max(448, CInt(ClientSize.Height / dpiScale))
         Dim rail = Math.Min(306, Math.Max(230, CInt(w * 0.235)))
         Dim gap = If(w < 1030, 16, 26)
         Dim top = If(h < 680, 56, 66)
         Dim x = rail + gap, cw = w - x - gap
         Dim row = top + If(h < 680, 9, 15)
         Dim cy = row + If(h < 680, 45, 51)
-        Dim editHeight = Math.Max(96, Math.Min(144, CInt(h * 0.155)))
+        Dim editHeight = Math.Max(If(h < 520, 85, 96), Math.Min(144, CInt(h * 0.155)))
         Dim editY = h - editHeight - Math.Min(gap, 20)
         Dim ch = editY - cy - 16
         Dim proofY = If(doc.Mode = "compare", 106, 61)
@@ -185,9 +198,16 @@ Partial Public Class Form1
         Place(buttons("file"), 190, my, 70, 36)
         Place(buttons("undo"), 268, my, 36, 36)
         Place(buttons("redo"), 306, my, 36, 36)
-        Place(notice, 350, my, w - 660, 36)
-        Place(buttons("css"), w - 288, my - 1, 122, 38)
-        Place(buttons("export"), w - 156, my - 1, 136, 38)
+        Dim compact = w < 1080
+        buttons("match").Text = If(compact, "", "Match fonts")
+        buttons("atlas").Text = If(compact, "", "Glyph map")
+        Place(buttons("match"), 352, my, If(compact, 36, 130), 36)
+        Place(buttons("atlas"), If(compact, 391, 486), my, If(compact, 36, 120), 36)
+        Dim noticeX = If(compact, 432, 614)
+        Place(notice, noticeX, my, w - 338 - noticeX, 36)
+        Place(buttons("css"), w - 324, my - 1, 122, 38)
+        Place(buttons("export"), w - 192, my - 1, 134, 38)
+        Place(buttons("formats"), w - 55, my - 1, 35, 38)
         Place(libraryTitle, 20, 15, rail - 116, 32)
         Place(countLabel, rail - 104, 15, 84, 32)
         Place(finder, 16, 59, rail - 78, 38)
@@ -203,7 +223,10 @@ Partial Public Class Form1
         Place(buttons("guides"), x + cw - 191, row, 97, 36)
         Place(buttons("reset"), x + cw - 90, row, 90, 36)
         Place(card, x, cy, cw, ch)
-        Place(buttons("font"), 12, 12, cw - 465, 36)
+        Dim settingsWidth = If(cw < 760, 36, 128)
+        buttons("typeset").Text = If(settingsWidth = 36, "", "Typesetting")
+        Place(buttons("font"), 12, 12, cw - 475 - settingsWidth, 36)
+        Place(buttons("typeset"), cw - 457 - settingsWidth, 12, settingsWidth, 36)
         Place(stepper, cw - 449, 12, 132, 36)
         Place(buttons("minus"), 2, 2, 30, 32)
         Place(fontSize, 32, 8, 46, 21)
@@ -231,7 +254,9 @@ Partial Public Class Form1
         Place(inkCode, 36, 8, 70, 22)
         Place(paperCode, 36, 8, 70, 22)
         Place(buttons("palettes"), 374, barY + 11, 121, 36)
-        Place(stats, 498, barY + 12, cw - 518, 34)
+        Dim statsWidth = Math.Min(159, cw - 506)
+        Place(stats, cw - statsWidth - 10, barY + 12, statsWidth, 34)
+        UpdateContrast()
         Place(editor, x, editY, cw, editHeight)
         Place(sampleLabel, 19, 9, 101, 30)
         Place(counter, 122, 10, 162, 30)

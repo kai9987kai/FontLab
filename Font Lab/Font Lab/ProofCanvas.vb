@@ -15,6 +15,9 @@ Public Class ProofCanvas
         Public Lines As New List(Of String)
         Public Baseline As Single
         Public Leading As Single
+        Public Advance As Single
+        Public Column As Integer
+        Public TextHeight As Single
         Public Y As Single
         Public Height As Single
     End Class
@@ -57,6 +60,8 @@ Public Class ProofCanvas
         showLines = guides
         Dim relayout = document.Family <> value.Family OrElse document.Reference <> value.Reference OrElse
                        document.Size <> value.Size OrElse document.Mode <> value.Mode OrElse
+                       document.LineHeight <> value.LineHeight OrElse document.ColumnWidth <> value.ColumnWidth OrElse
+                       document.ScaleSteps <> value.ScaleSteps OrElse
                        document.Style <> value.Style OrElse document.Sample <> value.Sample
         document = value.Copy()
         BackColor = document.Paper
@@ -104,71 +109,83 @@ Public Class ProofCanvas
     ' Search for a common point size for both faces without changing the text.
     Public Function FitSize() As Single
         If document.Mode = "scale" OrElse document.Sample.Trim().Length = 0 Then Return document.Size
-        Dim original = document.Size
         Dim low = 1, high = 512
-        Try
-            Using g = CreateGraphics()
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit
-                While low < high
-                    Dim mid = (low + high + 1) \ 2
-                    document.Size = mid
-                    LayoutSheet(g, Width)
-                    If sheet.Height <= Height AndAlso sheet.Width <= Width Then
-                        low = mid
-                    Else
-                        high = mid - 1
-                    End If
-                End While
-            End Using
-        Finally
-            document.Size = original
-            Arrange()
-        End Try
+        Dim compare = document.Mode = "compare"
+        Dim column = Math.Max(1, Width - 2 * GutterFor(Width))
+        ' Each comparison occupies at least half the sheet. Stop a trial as
+        ' soon as it exceeds its share, without changing the displayed proof.
+        Dim limit = If(compare, Height / 2.0F - 38 * factor, Height - 40 * factor)
+        Using g = CreateGraphics()
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit
+            While low < high
+                Dim mid = (low + high + 1) \ 2
+                If MeasureSection(g, document.Family, mid, column, limit) IsNot Nothing AndAlso
+                   (Not compare OrElse MeasureSection(g, document.Reference, mid, column, limit) IsNot Nothing) Then
+                    low = mid
+                Else
+                    high = mid - 1
+                End If
+            End While
+        End Using
         Return low
+    End Function
+
+    Private Function GutterFor(widthPx As Integer) As Integer
+        Return Math.Max(CInt(22 * factor), CInt(widthPx * 0.052))
     End Function
 
     Private Sub LayoutSheet(g As Graphics, widthPx As Integer)
         sections.Clear()
         widest = 0
-        gutter = Math.Max(CInt(22 * factor), CInt(widthPx * 0.052))
+        gutter = GutterFor(widthPx)
         Dim column = Math.Max(1, widthPx - 2 * gutter)
         Select Case document.Mode
             Case "compare"
-                AddSection(g, document.Family, document.Size, column)
-                AddSection(g, document.Reference, document.Size, column)
+                sections.Add(MeasureSection(g, document.Family, document.Size, column))
+                sections.Add(MeasureSection(g, document.Reference, document.Size, column))
             Case "scale"
-                Dim sizes As New List(Of Single) From {12, 16, 24, 32, 48}
-                If Not sizes.Contains(document.Size) Then sizes.Add(document.Size)
-                sizes.Sort()
-                For Each points In sizes
-                    AddSection(g, document.Family, points, column)
+                For Each points In document.ScalePoints()
+                    sections.Add(MeasureSection(g, document.Family, points, column))
                 Next
             Case Else
-                AddSection(g, document.Family, document.Size, column)
+                sections.Add(MeasureSection(g, document.Family, document.Size, column))
         End Select
         Dim y As Single = 0
         For Each group In sections
+            widest = Math.Max(widest, group.Column)
             group.Y = y
-            Dim h = group.Lines.Count * group.Leading + If(document.Mode = "compare", 38, If(sections.Count > 1, 64, 40)) * factor
+            ' Keep space for one complete line even with tightly set baselines.
+            group.TextHeight = group.Leading + (group.Lines.Count - 1) * group.Advance
+            Dim h = group.TextHeight + If(document.Mode = "compare", 38, If(sections.Count > 1, 64, 40)) * factor
             group.Height = Math.Max(h, CSng(Height / sections.Count))
             y += group.Height
         Next
         sheet = New Size(Math.Max(widthPx, widest + 2 * gutter), CInt(Math.Ceiling(y)))
     End Sub
 
-    Private Sub AddSection(g As Graphics, family As String, points As Single, column As Integer)
+    Private Function MeasureSection(g As Graphics, family As String, points As Single, column As Integer,
+                                    Optional heightLimit As Single = Single.MaxValue) As Section
         Dim group As New Section With {.Family = family, .Points = points}
+        Dim available = column
+        Dim measuredRows As New HashSet(Of String)(StringComparer.Ordinal)
         Using face = MakeFont(family, points, document.Style), metrics = face.FontFamily, fmt = StringFormat.GenericTypographic
             group.Caption = If(String.Equals(face.Name, family, StringComparison.OrdinalIgnoreCase), family, face.Name & " (substitute)")
             group.Leading = face.GetHeight(g)
+            If group.Leading > heightLimit Then Return Nothing
+            Dim em = points * g.DpiY / 72.0F
+            group.Advance = If(document.LineHeight = 0, group.Leading, em * document.LineHeight / 100.0F)
+            If document.ColumnWidth > 0 Then column = Math.Min(column, CInt(Math.Ceiling(em * document.ColumnWidth)))
+            group.Column = column
             group.Baseline = group.Leading * metrics.GetCellAscent(face.Style) / metrics.GetLineSpacing(face.Style)
             fmt.FormatFlags = StringFormatFlags.LineLimit Or StringFormatFlags.MeasureTrailingSpaces
             fmt.SetTabStops(0, {group.Leading * 2})
             Dim limit As New SizeF(column, group.Leading * 1.25F)
             For Each paragraph In document.Sample.Replace(vbCrLf, vbLf).Split(ChrW(10))
+                If group.Leading + group.Lines.Count * group.Advance > heightLimit Then Return Nothing
                 If paragraph.Length = 0 Then group.Lines.Add("")
                 Dim offset = 0
                 While offset < paragraph.Length
+                    If group.Leading + group.Lines.Count * group.Advance > heightLimit Then Return Nothing
                     Dim used, rows As Integer
                     ' Avoid shaping the entire remaining paragraph for each short line.
                     Dim remaining = paragraph.Length - offset, take = Math.Min(128, remaining)
@@ -185,21 +202,21 @@ Public Class ProofCanvas
                     If used < rest.Length AndAlso Char.IsLowSurrogate(rest(used)) Then used += 1
                     Dim row = rest.Substring(0, used).TrimEnd(" "c)
                     group.Lines.Add(row)
-                    If row.Length > 0 Then
+                    If row.Length > 0 AndAlso measuredRows.Add(row) Then
                         Dim measured = g.MeasureString(row, face, Integer.MaxValue, fmt)
-                        widest = Math.Max(widest, CInt(Math.Ceiling(measured.Width)))
+                        group.Column = Math.Max(group.Column, CInt(Math.Ceiling(measured.Width)))
+                        If heightLimit < Single.MaxValue AndAlso group.Column > available Then Return Nothing
                     End If
                     offset += used
                 End While
             Next
         End Using
-        sections.Add(group)
-    End Sub
+        Return group
+    End Function
 
-    Private Sub Render(g As Graphics, viewport As Rectangle)
-        g.Clear(document.Paper)
+    Private Sub Render(g As Graphics, viewport As Rectangle, Optional transparent As Boolean = False)
+        g.Clear(If(transparent, Color.Transparent, document.Paper))
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit
-        Dim column = sheet.Width - 2 * gutter
         Using inkBrush As New SolidBrush(document.Ink), caption As New SolidBrush(Color.FromArgb(190, document.Ink)),
               marker As New Pen(Color.FromArgb(55, document.Ink), factor), labelFont = UiFont(9.5F, True),
               fmt = StringFormat.GenericTypographic
@@ -208,7 +225,9 @@ Public Class ProofCanvas
                                If(document.Alignment = "right", StringAlignment.Far, StringAlignment.Near))
             For Each group In sections
                 If group.Y + group.Height < viewport.Top OrElse group.Y > viewport.Bottom Then Continue For
-                Dim y = group.Y + (group.Height - group.Leading * group.Lines.Count) / 2.0F
+                Dim y = group.Y + (group.Height - group.TextHeight) / 2.0F
+                Dim column = If(document.ColumnWidth > 0, group.Column, sheet.Width - 2 * gutter)
+                Dim start = (sheet.Width - column) / 2.0F
                 If sections.Count > 1 Then
                     marker.DashStyle = DashStyle.Solid
                     If group.Y > 0 Then g.DrawLine(marker, gutter, group.Y, sheet.Width - gutter, group.Y)
@@ -222,10 +241,10 @@ Public Class ProofCanvas
                     For Each row In group.Lines
                         If y > viewport.Bottom + group.Leading Then Exit For
                         If y + 2 * group.Leading >= viewport.Top Then
-                            If showLines Then g.DrawLine(marker, gutter, y + group.Baseline, sheet.Width - gutter, y + group.Baseline)
-                            g.DrawString(row, face, inkBrush, New RectangleF(gutter, y, column, group.Leading), fmt)
+                            If showLines Then g.DrawLine(marker, start, y + group.Baseline, start + column, y + group.Baseline)
+                            g.DrawString(row, face, inkBrush, New RectangleF(start, y, column, group.Leading), fmt)
                         End If
-                        y += group.Leading
+                        y += group.Advance
                     Next
                 End Using
             Next
@@ -275,16 +294,29 @@ Public Class ProofCanvas
         e.Handled = True
     End Sub
 
+    Public Function OutputSize(multiplier As Integer) As Size
+        If multiplier < 1 OrElse multiplier > 3 Then Throw New ArgumentOutOfRangeException("multiplier")
+        Return New Size(sheet.Width * multiplier, sheet.Height * multiplier)
+    End Function
+
     Public Sub ExportPng(path As String)
-        If sheet.IsEmpty Then Throw New InvalidOperationException("The preview is not ready.")
-        If sheet.Height > 16384 OrElse CLng(sheet.Width) * sheet.Height > 25000000 Then
-            Throw New InvalidOperationException("The full proof is too tall to export. Reduce the sample length or point size.")
+        ExportPng(path, 1, False)
+    End Sub
+
+    Public Sub ExportPng(path As String, multiplier As Integer, transparent As Boolean)
+        Dim output = OutputSize(multiplier)
+        If output.IsEmpty Then Throw New InvalidOperationException("The preview is not ready.")
+        If output.Height > 16384 OrElse output.Width > 32767 OrElse CLng(output.Width) * output.Height > 25000000 Then
+            Throw New InvalidOperationException("This proof is too large. Reduce the export scale, sample length or point size.")
         End If
-        Using image As New Bitmap(sheet.Width, sheet.Height)
+        Using image As New Bitmap(output.Width, output.Height, Imaging.PixelFormat.Format32bppArgb)
             image.SetResolution(96 * factor, 96 * factor)
             Using g = Graphics.FromImage(image)
-                Render(g, New Rectangle(Point.Empty, sheet))
+                ' Rasterize the measured proof at output density without reflowing lines.
+                g.ScaleTransform(multiplier, multiplier)
+                Render(g, New Rectangle(Point.Empty, sheet), transparent)
             End Using
+            image.SetResolution(96 * factor * multiplier, 96 * factor * multiplier)
             Specimen.WriteAtomically(path, Sub(stream) image.Save(stream, Imaging.ImageFormat.Png))
         End Using
     End Sub
