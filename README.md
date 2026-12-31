@@ -2,11 +2,16 @@
 
 Font Lab is an offline Windows workbench for trying installed fonts on your own text. Compare two faces at the same size, check which characters each font contains, and export a full PNG proof or CSS.
 
+[![Download the standalone EXE for Windows](assets/download-exe.svg)](https://github.com/kai9987kai/FontLab/releases/latest/download/Font-Lab.exe)
+[![Download the portable ZIP for Windows](assets/download-zip.svg)](https://github.com/kai9987kai/FontLab/releases/latest/download/Font-Lab-Windows.zip)
+
+Requires Windows with .NET Framework 4.8 or 4.8.1. [View the latest release](https://github.com/kai9987kai/FontLab/releases/latest)
+
 ![Font Lab with the font browser, live specimen, colour controls and sample editor](Font%20Lab/examples/Workspace.png)
 
 ## Try it
 
-[Download Font Lab for Windows](https://github.com/kai9987kai/FontLab/raw/refs/heads/master/downloads/Font-Lab-Windows.zip). Extract the ZIP and open **Font Lab.exe** on Windows with .NET Framework 4.8 or 4.8.1.
+Run **Font-Lab.exe** directly, or extract the **portable ZIP** and open **Font Lab.exe**. The ZIP includes four example specimens, the user guide and the licence.
 
 Drop **Compare.fontlab** onto the window and try **Fit text**. Open **Multilingual.fontlab** and use **Check glyphs** to see which characters may be appearing through Windows font fallback.
 
